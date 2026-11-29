@@ -31,6 +31,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--buffer-size", type=int, default=DQNConfig.buffer_size)
     parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=None,
+        help="Path to .pt weights to continue from",
+    )
+    parser.add_argument("--eps-start", type=float, default=DQNConfig.eps_start)
+    parser.add_argument("--lr", type=float, default=DQNConfig.lr)
+    parser.add_argument("--lr-end", type=float, default=DQNConfig.lr_end)
+    parser.add_argument(
         "--run-name",
         type=str,
         default=None,
@@ -52,8 +61,13 @@ def main() -> None:
         eval_every_frames=args.eval_every_frames,
         eval_episodes=args.eval_episodes,
         device=args.device,
+        checkpoint=args.checkpoint,
         dqn=DQNConfig(
-            learning_starts=args.learning_starts, buffer_size=args.buffer_size
+            lr=args.lr,
+            lr_end=args.lr_end,
+            eps_start=args.eps_start,
+            learning_starts=args.learning_starts,
+            buffer_size=args.buffer_size,
         ),
     )
     train(config)

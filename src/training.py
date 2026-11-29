@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import torch
 from torch.utils.tensorboard.writer import SummaryWriter
 
 from src.agents.dqn import DQNAgent, DQNConfig, ReplayBuffer
@@ -35,6 +36,7 @@ class TrainConfig:
     eval_every_frames: int = 100_000
     eval_episodes: int = 10
     device: str | None = None
+    checkpoint: Path | None = None
     dqn: DQNConfig = field(default_factory=DQNConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
 
@@ -80,11 +82,18 @@ def _config_json(cfg: TrainConfig) -> dict[str, Any]:
     data = asdict(cfg)
     data["output_dir"] = str(cfg.output_dir)
     data["tensorboard_dir"] = str(cfg.tensorboard_dir)
+    if cfg.checkpoint is not None:
+        data["checkpoint"] = str(cfg.checkpoint)
     return data
 
 
 def train(cfg: TrainConfig) -> Path:
     """Train a DQN agent; returns the path of the best checkpoint."""
+    ckpt = (
+        torch.load(cfg.checkpoint, map_location="cpu", weights_only=True)
+        if cfg.checkpoint is not None
+        else None
+    )
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     with open(cfg.output_dir / "config.json", "w") as f:
         json.dump(_config_json(cfg), f, indent=2)
@@ -97,6 +106,10 @@ def train(cfg: TrainConfig) -> Path:
     )
     eval_env = DoomEnv(frame_skip=cfg.frame_skip, seed=EVAL_SEED, skill=cfg.skill)
     agent = DQNAgent(env.num_actions, cfg.dqn, device=cfg.device, seed=cfg.seed)
+    if ckpt is not None:
+        agent.online.load_state_dict(ckpt["model"])
+        agent.sync_target()
+        print(f"Loaded checkpoint weights from {cfg.checkpoint}")
     c = agent.config
     buffer = ReplayBuffer(
         c.buffer_size,
