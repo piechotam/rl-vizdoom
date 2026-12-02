@@ -101,8 +101,11 @@ class TestMetricsCollector:
         assert collector.summary()["kill_count"]["mean"] == pytest.approx(3.0)
 
     def test_bool_metric_is_rate(self, collector):
-        collector.record(replace(make_episode(0, 3, 0), died=False))
+        collector.record(replace(make_episode(0, 3, 0), died=False, timed_out=True))
         assert collector.summary_by_seed()[0]["died"]["mean"] == pytest.approx(2 / 3)
+        assert collector.summary_by_seed()[0]["timed_out"]["mean"] == pytest.approx(
+            1 / 3
+        )
 
     def test_to_csv(self, collector, tmp_path):
         path = tmp_path / "out" / "episodes.csv"

@@ -104,7 +104,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     if args.seeds is None:
-        args.seeds = [0, 1, 2] if args.agent == "dqn" else [0, 1, 2, 3, 4]
+        if args.agent == "dqn":
+            found = sorted(
+                int(p.name[4:])
+                for p in Path(args.checkpoint_dir).glob("seed*")
+                if p.is_dir() and p.name[4:].isdigit()
+            )
+            args.seeds = found or [0, 1, 2]
+        else:
+            args.seeds = [0, 1, 2, 3, 4]
     if args.frame_skip is None:
         args.frame_skip = (
             checkpoint_frame_skip(Path(args.checkpoint_dir), args.seeds[0])

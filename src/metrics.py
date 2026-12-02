@@ -45,6 +45,7 @@ _STAT_LABELS = {
     "kill_count": "Kill Count",
     "attributed_kills": "Attributed Kills",
     "died": "Death Rate",
+    "timed_out": "Timeout Rate",
     "survival_time": "Survival Time (tics)",
     "total_reward": "Total Reward",
     "kills_per_minute": "Kills / Minute",

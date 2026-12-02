@@ -125,6 +125,7 @@ def train(cfg: TrainConfig) -> Path:
     writer = SummaryWriter(str(cfg.tensorboard_dir))
     episode_log = CsvLog(cfg.output_dir / "train_episodes.csv")
     eval_log = CsvLog(cfg.output_dir / "eval.csv")
+    update_log = CsvLog(cfg.output_dir / "updates.csv")
     best_path = cfg.output_dir / "best.pt"
     best_score = (-np.inf, -np.inf)
 
@@ -228,11 +229,18 @@ def train(cfg: TrainConfig) -> Path:
                 t_last = now
                 writer.add_scalar("perf/steps_per_second", sps, frames)
                 writer.add_scalar("train/epsilon_now", epsilon, frames)
-                writer.add_scalar("update/lr", agent.lr_at(step / total_steps), frames)
+                lr = agent.lr_at(step / total_steps)
+                writer.add_scalar("update/lr", lr, frames)
                 if update_stats:
-                    for key in update_stats[0]:
-                        mean = float(np.mean([s[key] for s in update_stats]))
+                    means = {
+                        key: float(np.mean([s[key] for s in update_stats]))
+                        for key in update_stats[0]
+                    }
+                    for key, mean in means.items():
                         writer.add_scalar(f"update/{key}", mean, frames)
+                    update_log.write(
+                        {"step": step, "frames": frames, "lr": lr, **means}
+                    )
                     update_stats = []
                 eta_min = (total_steps - step) / sps / 60
                 print(
