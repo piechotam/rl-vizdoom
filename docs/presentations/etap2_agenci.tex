@@ -1,0 +1,530 @@
+% Kompilacja (z katalogu docs/presentations):  latexmk -pdf etap2_agenci.tex
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage{tgheros}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18,
+  square legend/.style={legend image code/.code={\fill[##1] (0cm,-0.1cm) rectangle (0.25cm,0.15cm);}}}
+\usepackage[most]{tcolorbox}
+\usepackage{fontawesome5}
+
+% ============================================================
+% Kolory
+% ============================================================
+\definecolor{ink}{HTML}{1F2328}       % tekst główny
+\definecolor{muted}{HTML}{646B75}     % tekst drugorzędny
+\definecolor{faint}{HTML}{D7D9DD}     % linie, siatka
+\definecolor{paper}{HTML}{FAFAF8}     % tło slajdów
+\definecolor{card}{HTML}{FFFFFF}      % tło kart
+\definecolor{night}{HTML}{14161B}     % tło slajdu tytułowego
+\definecolor{accent}{HTML}{D9480F}    % akcent (pomarańczowo-czerwony)
+\definecolor{accentsoft}{HTML}{FBE6DC}
+\definecolor{control}{HTML}{3F6FB5}     % druga seria (FS 2, agent bez strzelania)
+\definecolor{teal}{HTML}{1A9E8F}        % trzecia seria (FS 8)
+
+% ============================================================
+% Wygląd beamera
+% ============================================================
+\setbeamercolor{background canvas}{bg=paper}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}{\color{accent}\small$\blacktriangleright$}
+\setbeamertemplate{itemize subitem}{\color{muted}\small--}
+\setbeamersize{text margin left=12mm,text margin right=12mm}
+
+% Tytuł slajdu: numer sekcji w kolorze akcentu + tytuł
+\newcommand{\slidenum}{}
+\setbeamertemplate{frametitle}{%
+  \vspace*{5mm}%
+  \ifx\slidenum\empty\else
+    {\color{accent}\slidenum}\hspace{3mm}{\color{faint}|}\hspace{3mm}%
+  \fi
+  \insertframetitle\par\vspace{-1mm}%
+}
+
+% Stopka: autorzy po lewej, numer slajdu po prawej, cienki pasek postępu
+\setbeamertemplate{footline}{%
+  \ifnum\insertframenumber>1
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[faint] (current page.south west) rectangle ([yshift=1.2pt]current page.south east);
+    \fill[accent] (current page.south west) rectangle
+      ([yshift=1.2pt]$(current page.south west)!{\insertframenumber/\inserttotalframenumber}!(current page.south east)$);
+    \node[anchor=south west,font=\scriptsize,text=muted,inner sep=0]
+      at ([xshift=12mm,yshift=4mm]current page.south west) {\insertshortauthor\ \ \textbullet\ \ \insertshorttitle};
+    \node[anchor=south east,font=\scriptsize\bfseries,text=muted,inner sep=0]
+      at ([xshift=-12mm,yshift=4mm]current page.south east)
+      {\insertframenumber\,/\,\inserttotalframenumber};
+  \end{tikzpicture}%
+  \fi
+}
+
+% Karta z ikoną i nagłówkiem
+\newtcolorbox{infocard}[2]{%
+  enhanced, colback=card, colframe=faint, boxrule=0.5pt, arc=2mm,
+  left=3mm, right=3mm, top=2mm, bottom=2mm,
+  borderline west={2pt}{0pt}{accent},
+  fontupper=\small\raggedright, before skip=0pt, after skip=2mm,
+  title={\textcolor{accent}{#1}\hspace{2mm}\textbf{#2}},
+  coltitle=ink, colbacktitle=card, attach title to upper, after title={\par\vspace{0.8mm}}}
+
+% Duża liczba z opisem i przedziałem ufności
+\newcommand{\bignum}[3]{%
+  \begin{tcolorbox}[enhanced, colback=card, colframe=faint, boxrule=0.5pt, arc=2mm,
+      left=3mm, right=2mm, top=1.5mm, bottom=1.5mm, borderline west={2pt}{0pt}{accent},
+      before skip=0pt, after skip=2mm]
+    {\fontsize{18}{20}\selectfont\bfseries #1}\par\vspace{0.5mm}
+    {\footnotesize #2}\par
+    {\scriptsize\color{muted} #3}
+  \end{tcolorbox}}
+
+% Obrazek z ramką i podpisem
+\newcommand{\shot}[3]{%
+  \begin{tikzpicture}
+    \node[inner sep=0] (img) {\includegraphics[width=#1]{#2}};
+    \draw[faint,line width=0.6pt,rounded corners=1mm] (img.south west) rectangle (img.north east);
+  \end{tikzpicture}\par\vspace{1mm}
+  {\scriptsize\color{muted}#3}}
+
+% ============================================================
+% Wyniki ewaluacji 100 epizodów (scripts/evaluate.py), skill 3.
+% 95% CI: bootstrap po epizodach (1 trening -- to NIE jest CI między seedami).
+% Najlepszy agent: results/dqn/fs4_skill3_cont3/seed3/best.pt (~30,1 mln klatek)
+% ============================================================
+\newcommand{\ok}{\textcolor{teal}{\faCheck}}
+\newcommand{\BestName}{FS\,4, 30\,mln klatek}
+\newcommand{\BestKills}{33,6}
+\newcommand{\BestAttr}{32,8}
+\newcommand{\BestAttrCI}{29,1--36,3}
+\newcommand{\BestSurv}{82,8}
+\newcommand{\BestSurvCI}{75,4--90,3}
+\newcommand{\BestTimeout}{37}
+\newcommand{\BestTimeoutCI}{28--47}
+\newcommand{\BestOverNoAttack}{32,0}
+\newcommand{\BestCkpt}{results/dqn/fs4\_skill3\_cont3/seed3/best.pt}
+
+\title{Agenci DQN w ViZDoom}
+\subtitle{Deathmatch -- wytrenowani agenci}
+\author[M.\,Piechota, H.\,Sobociński]{Michał Piechota, Hubert Sobociński}
+\date{}
+
+% Wykres w rozmiarze 1:1 (img/slides/, generowane przez scripts/plot_slides.py)
+\newcommand{\fig}[2]{%
+  \begin{tikzpicture}
+    \node[inner sep=1.5mm,fill=card,draw=faint,line width=0.5pt,rounded corners=1mm]
+      {\includegraphics[width=#1]{img/slides/#2.pdf}};
+  \end{tikzpicture}}
+\newcommand{\smallnote}[1]{{\scriptsize\color{muted}#1\par}}
+
+\begin{document}
+
+{
+\setbeamertemplate{background}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[inner sep=0] at (current page.center)
+      {\includegraphics[width=\paperwidth,height=\paperheight,keepaspectratio=false]{img/arena.png}};
+    \fill[night,opacity=0.78] (current page.south west) rectangle (current page.north east);
+    \fill[night,opacity=0.9] (current page.south west) rectangle ([xshift=0.62\paperwidth]current page.north west);
+  \end{tikzpicture}}
+\begin{frame}[plain]
+  \vspace*{10mm}
+  {\color{accent}\small\bfseries\MakeUppercase{Uczenie ze wzmocnieniem -- etap 2}\par}
+  \vspace{1.5mm}
+  {\color{accent}\rule{18mm}{1.5pt}\par}
+  \vspace{5mm}
+  {\color{white}\fontsize{32}{36}\selectfont\bfseries Agenci DQN\\w ViZDoom\par}
+  \vspace{3mm}
+  {\color{white!75!night}\Large Deathmatch -- wytrenowani agenci i wyniki\par}
+  \vspace{12mm}
+  {\color{white!85!night}\normalsize Michał Piechota \quad\textbullet\quad Hubert Sobociński\par}
+\end{frame}
+}
+
+% ============================================================
+\renewcommand{\slidenum}{01}
+\begin{frame}{Przypomnienie: zadanie i cele}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.44\textwidth}
+      \begin{infocard}{\faCrosshairs}{Zadanie}
+        Arena \emph{Deathmatch}: potwory pojawiają się co kilka sekund.
+        Zabić jak najwięcej i~przeżyć do limitu 2\,min (4200 tików).
+      \end{infocard}
+      \begin{infocard}{\faExclamationTriangle}{Pułapka w metryce}
+        Gra liczy też potwory zabite przez inne potwory.
+        Oceniamy więc \textbf{zabójstwa agenta} -- tylko po jego trafieniu.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      {\small\textbf{Cele z~1. prezentacji} {\footnotesize\color{muted}(skill 3, średnio na epizod)}\par}
+      \vspace{2mm}
+      \small
+      \renewcommand{\arraystretch}{1.35}
+      \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.5\linewidth}>{\raggedleft\arraybackslash}p{0.19\linewidth}>{\raggedleft\arraybackslash}p{0.21\linewidth}@{}}
+        \toprule
+        \textbf{Metryka} & \textbf{pośredni} & \textbf{\color{accent}końcowy} \\
+        \midrule
+        zabójstwa & $\geq 3$ & $\geq 8$ \\
+        przeżycie & $\geq 40$\,s & $\geq 60$\,s \\
+        epizody do limitu czasu & $>0\%$ & $\geq 25\%$ \\
+        przewaga nad agentem bez strzelania & $\geq +2$ & $\geq +7$ \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{02}
+\begin{frame}{Agent: własny Double Dueling DQN}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}\setlength\itemsep{2mm}
+        \item Całość napisana od zera w~PyTorch (SB3 nieużywane).
+        \item \textbf{Double DQN + Dueling}, cel \textbf{3-krokowy}, strata Huber.
+        \item Wejście: 4 klatki RGB 60$\times$45 + \textbf{14 zmiennych gry} (HP, amunicja\ldots).
+        \item \textbf{Głowica pomocnicza} uczy sieć wykrywać wrogów -- następny slajd.
+        \item Nagroda kształtowana: obrażenia, trafienia, śmierć; zabójstwo tylko po własnym trafieniu.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{infocard}{\faLightbulb}{Dlaczego DQN?}
+        Dyskretne akcje i~kosztowna symulacja -- uczenie z~bufora powtórek
+        oszczędza próbki.
+      \end{infocard}
+      \begin{infocard}{\faCogs}{Dlaczego frame skip?}
+        Zmienia horyzont decyzji: precyzja celowania kontra szybkość reakcji.
+        Testujemy FS\,2 / 4 / 8.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{03}
+\begin{frame}{Głowica pomocnicza: jak działa?}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[
+          box/.style={draw=faint,fill=card,rounded corners=1mm,minimum height=7mm,font=\footnotesize,align=center},
+          head/.style={draw=accent,fill=accentsoft,rounded corners=1mm,minimum height=7mm,font=\footnotesize,align=center},
+          aux/.style={draw=teal,fill=teal!10,rounded corners=1mm,minimum height=7mm,font=\footnotesize,align=center},
+          arr/.style={-{Stealth[length=2mm]},muted,line width=0.8pt}]
+        \node[box,minimum width=50mm] (in) {4 klatki z~gry};
+        \node[box,minimum width=50mm,below=4mm of in] (cnn) {CNN (3 warstwy splotowe)};
+        \node[head,below left=7mm and -24mm of cnn,minimum width=24mm] (q) {Q(s, a)\\31 akcji};
+        \node[aux,below right=7mm and -24mm of cnn,minimum width=24mm] (a) {wróg w~kadrze?\\wróg na celowniku?};
+        \node[box,below=6mm of a,draw=teal,minimum width=24mm,font=\scriptsize] (lab) {etykiety ViZDoom\\(tylko w~treningu)};
+        \node[font=\scriptsize,text=accent,below=1mm of q] {strata TD};
+        \draw[arr] (in) -- (cnn);
+        \draw[arr] (cnn.south) -- ++(0,-3mm) -| (q.north);
+        \draw[arr] (cnn.south) -- ++(0,-3mm) -| (a.north);
+        \draw[arr,teal,dashed] (lab) -- node[right,font=\scriptsize,text=teal] {BCE} (a);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \small
+      \begin{itemize}\setlength\itemsep{2.5mm}
+        \item Mała sieć (FC 128 $\rightarrow$ 2) na \textbf{tych samych cechach CNN} co Q.
+        \item Cele z~\textbf{bufora etykiet ViZDoom} (obrysy obiektów na ekranie):
+          \textit{w~kadrze} -- widać jakiegokolwiek potwora,
+          \textit{na celowniku} -- jego obrys obejmuje środek ekranu.
+        \item Strata BCE dodana do straty TD $\Rightarrow$ CNN uczy się
+          \textbf{widzieć wrogów}, zanim nagroda nauczy ją celować.
+        \item \textbf{Tylko w~treningu} -- grając, agent nie dostaje etykiet.
+      \end{itemize}
+      \vspace{1mm}
+      \smallnote{Trafność (etap 4): 85\% w~kadrze, 92\% na celowniku. Pomysł: Lample \& Chaplot 2017.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{04}
+\begin{frame}{Co było konieczne, żeby agent działał}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{@{}>{\color{accent}\bfseries}l>{\raggedright\arraybackslash}p{0.52\textwidth}>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedleft\arraybackslash}p{0.12\textwidth}@{}}
+    \toprule
+    \color{ink}Wersja & \textbf{Zmiana} & \textbf{Zachowanie} & \textbf{Zabójstwa*} \\
+    \midrule
+    ammo & nagroda za każdą podniesioną amunicję & \textbf{farmi amunicję} & 1,8 \\
+    v1 & duże kary (śmierć $-5$), cel 1-krokowy & unika walki & 1,1 \\
+    v2 & nagroda za obrażenia i~trafienia, \textbf{cel 3-krokowy} & zaczyna strzelać & 2,8 \\
+    v3 & + nagroda za samo przeżycie & ucieka i~czeka & 1,7 \\
+    v5 & \textbf{+ 14 zmiennych gry + głowica pomocnicza} & \textbf{celuje i~zabija} & \textbf{15,4} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1mm}
+  \smallnote{* najlepszy pomiar w~trakcie treningu (10 epizodów), FS\,4, skill 3. v4 (powrót do nagrody v2) przerwany po 0,2\,mln klatek.}
+  \vspace{3mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{infocard}{\faBug}{Reward hacking}
+        Każdą premię możliwą do zebrania bez walki agent eksploatuje.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{infocard}{\faEye}{Percepcja była wąskim gardłem}
+        Po 3--4\,mln klatek: v2 -- 0,9 zabójstwa, v5 -- aż 5,5.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{05}
+\begin{frame}{Przeprowadzone eksperymenty}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      {\small\textbf{A. Frame skip 2 / 4 / 8}\par}
+      \vspace{1mm}
+      {\footnotesize Od zera, 10\,mln klatek, skill 3, te same hiperparametry.
+      Ewaluacja na skill 1, 3, 5.\par}
+      \vspace{4mm}
+      {\small\textbf{B. Douczanie FS\,4} {\footnotesize\color{muted}(jeden agent, 4 etapy)}\par}
+      \vspace{1mm}
+      \footnotesize
+      \renewcommand{\arraystretch}{1.25}
+      \begin{tabular}{@{}l>{\color{muted}}llr@{}}
+        \toprule
+        \textbf{etap} & \color{ink}\textbf{katalog} & \textbf{lr} & \textbf{klatki} \\
+        \midrule
+        1 & \texttt{fs4} & $5\!\cdot\!10^{-5}\!\rightarrow\!10^{-5}$ & 0--10\,mln \\
+        2 & \texttt{cont} & $10^{-5}$ & 10--20\,mln \\
+        3 & \texttt{cont2} & $5\!\cdot\!10^{-6}\!\rightarrow\!2\!\cdot\!10^{-6}$ & 20--30\,mln \\
+        4 & \texttt{cont3} & $2\!\cdot\!10^{-6}\!\rightarrow\!5\!\cdot\!10^{-7}$ & 30--32\,mln \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{infocard}{\faForward}{Dlaczego douczanie?}
+        Po 10\,mln klatek FS\,4 wciąż się poprawiał -- ograniczeniem był budżet.
+      \end{infocard}
+      \begin{infocard}{\faSlidersH}{Jak?}
+        Start z~zapisanych wag, coraz niższy lr, $\varepsilon = 0{,}05$ stałe.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{06}
+\begin{frame}{Krzywe uczenia: frame skip 2 / 4 / 8}
+  \centering
+  \fig{0.7\textwidth}{learning_fs}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faTrophy}{FS 4: najlepszy}
+        Rośnie do końca budżetu.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faHeartbeat}{FS 8: najdłużej żyje}
+        Plateau po 4\,mln klatek.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faTimesCircle}{FS 2: porażka}
+        Poziom agenta losowego.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{07}
+\begin{frame}{Diagnostyka: strata, wartości Q, entropia}
+  \centering
+  \fig{0.74\textwidth}{diag_fs}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faChartLine}{FS 4/8: Q rośnie}
+        Rosną zwroty, bo agent zabija więcej.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faCompress}{FS 2: zapaść}
+        Po 1\,mln klatek entropia spada, Q $\approx$ 0.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faEye}{Entropia FS 4/8}
+        3,5--4 z~4,95 bitu: polityka różnorodna.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{08}
+\begin{frame}{Douczanie FS 4: 0 $\rightarrow$ 32 mln klatek}
+  \centering
+  \fig{0.66\textwidth}{fs4_trajectory}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faArrowUp}{Etap 2: skok}
+        Zabójstwa 7 $\rightarrow$ 28.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faGripLines}{Etapy 3--4: plateau}
+        28 $\rightarrow$ 29 $\rightarrow$ 33, w~granicach CI.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faBalanceScale}{$\blacklozenge$ = 100 epizodów}
+        10 ep. w~treningu zawyża wynik.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{09}
+\begin{frame}{Douczanie: strata i wartości Q}
+  \centering
+  \fig{0.74\textwidth}{fs4_loss_q}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faWaveSquare}{Skoki na granicach}
+        Pusty bufor po wznowieniu.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faChartLine}{Q rośnie}
+        0 $\rightarrow$ 3,2 $\rightarrow$ 3,9.
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{infocard}{\faCheck}{Stabilnie}
+        Brak eksplozji Q i~straty.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{10}
+\begin{frame}{Wynik końcowy: 100 epizodów, skill 3}
+  \centering
+  \fig{0.84\textwidth}{final}\par
+  \vspace{1mm}
+  \smallnote{Słupki błędów: 95\% CI (bootstrap po epizodach). Agenci bazowi: 5 seedów $\times$ 100 ep.; DQN: 1 trening $\times$ 100 ep.}
+  \vspace{2.5mm}
+  \tcbox[colback=accentsoft,colframe=accent,boxrule=0.5pt,arc=1.5mm,left=3mm,right=3mm,top=1mm,bottom=1mm]{%
+    \small Etap 4: \textbf{32,8} zabójstw, \textbf{83\,s} przeżycia, \textbf{37\%} do limitu -- \textbf{4,6$\times$} więcej zabójstw niż etap 1}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{11}
+\begin{frame}{Czy osiągnęliśmy cel?}
+  \small
+  \renewcommand{\arraystretch}{1.45}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.33\textwidth}>{\raggedleft\arraybackslash}p{0.13\textwidth}>{\raggedleft\arraybackslash}p{0.12\textwidth}>{\raggedleft\arraybackslash}p{0.24\textwidth}>{\centering\arraybackslash}p{0.06\textwidth}@{}}
+    \toprule
+    \textbf{Metryka (skill 3)} & \textbf{Cel} & \textbf{Etap 1} & \textbf{\color{accent}Etap 4} {\footnotesize\color{muted}(95\% CI)} & \\
+    \midrule
+    zabójstwa (wszystkie) & $\geq 8$ & 8,2 & \textbf{33,6} {\footnotesize\color{muted}(29,8--37,3)} & \ok \\
+    przeżycie & $\geq 60$\,s & 36,8\,s & \textbf{82,8\,s} {\footnotesize\color{muted}(75--90)} & \ok \\
+    epizody do limitu czasu & $\geq 25\%$ & 0\% & \textbf{37\%} {\footnotesize\color{muted}(28--47)} & \ok \\
+    przewaga nad ,,bez strzelania'' & $\geq +7$ & $+6{,}5$ & \textbf{$+32{,}0$} & \ok \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{5mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{infocard}{\faFlagCheckered}{Werdykt}
+        \textbf{Cel końcowy osiągnięty} -- nawet dolne granice 95\% CI są powyżej progów.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{12}
+\begin{frame}{Odporność na poziom trudności}
+  \centering
+  \fig{0.94\textwidth}{skill}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{infocard}{\faMountain}{Skill 5 bez treningu na nim}
+        Etap 4: 24 zabójstwa, 67\,s -- 3 z~4 progów celu (limit czasu: 17\%).
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{infocard}{\faBalanceScale}{FS 8 kontra FS 4 (10 mln)}
+        Na skill 5 FS\,8 ma 6,3 zabójstwa, FS\,4 -- 4,9. Różnica w~granicach szumu.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{13}
+\begin{frame}{Demo i wyuczona strategia}
+  \centering
+  \fig{0.76\textwidth}{actions}\par
+  \vspace{2mm}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.66\textwidth}
+      \small
+      \begin{itemize}\setlength\itemsep{1mm}
+        \item \textbf{Ciągły ostrzał}: 56\% akcji ze strzałem.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.3\textwidth}
+      \centering
+      \tcbox[colback=accent,colframe=accent,coltext=white,arc=1.5mm,boxsep=1.5mm,left=2.5mm,right=2.5mm,top=0.8mm,bottom=0.8mm,nobeforeafter]
+        {\href{run:media/dqn_fs4_cont3_do_limitu.mp4}{\small\faPlay\hspace{2mm}\textbf{Przykładowe demo}}}
+      \par\vspace{1mm}
+      \smallnote{55 zabójstw, przeżył do limitu 120\,s}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\renewcommand{\slidenum}{14}
+\begin{frame}{Najlepsza konfiguracja i kolejny etap}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{infocard}{\faTrophy}{Najlepszy: FS 4, etap 4 ($\sim$30 mln)}
+        Najlepszy na skill 1, 3 i~5; spełnia wszystkie cele końcowe.
+      \end{infocard}
+      \begin{infocard}{\faUser}{Czy zachowanie jest sensowne?}
+        Tak: cofa się z~ostrzałem i~zbiera apteczki.
+        Mało ,,ludzkie'': strzela seriami bez celu (celność $\sim$10\%).
+      \end{infocard}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      {\small\textbf{Kolejny etap}\par}\vspace{1.5mm}
+      \begin{infocard}{\faFlask}{Problem badawczy}
+        Agent działa i~osiąga cele, więc stanowi punkt wyjścia do
+        rozwiązania otrzymanego problemu badawczego.
+      \end{infocard}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
