@@ -92,6 +92,28 @@ def bootstrap_ci(
     return float(np.quantile(means, alpha)), float(np.quantile(means, 1 - alpha))
 
 
+def bootstrap_diff_ci(
+    a: np.ndarray,
+    b: np.ndarray,
+    n_resamples: int = 2000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float]:
+    """Percentile bootstrap CI for ``mean(a) - mean(b)`` (independent samples).
+
+    An interval that excludes 0 means the difference is significant at
+    ``1 - confidence``.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    rng = np.random.default_rng(seed)
+    diffs = a[rng.integers(len(a), size=(n_resamples, len(a)))].mean(axis=1) - b[
+        rng.integers(len(b), size=(n_resamples, len(b)))
+    ].mean(axis=1)
+    alpha = (1 - confidence) / 2
+    return float(np.quantile(diffs, alpha)), float(np.quantile(diffs, 1 - alpha))
+
+
 def describe(values: np.ndarray) -> dict[str, float]:
     """Mean, std, min, max, IQM and 95% bootstrap CI of the mean."""
     values = np.asarray(values, dtype=float)

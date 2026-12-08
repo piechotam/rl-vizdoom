@@ -10,7 +10,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.metrics import EpisodeMetrics, MetricsCollector, bootstrap_ci, describe, iqm
+from src.metrics import (
+    EpisodeMetrics,
+    MetricsCollector,
+    bootstrap_ci,
+    bootstrap_diff_ci,
+    describe,
+    iqm,
+)
 
 
 def make_episode(seed: int, episode: int, kill_count: int) -> EpisodeMetrics:
@@ -126,3 +133,13 @@ class TestMetricsCollector:
         }
         assert set(data["by_seed"]) == {"0", "1"}
         assert data["across_seeds"]["kill_count"]["mean"] == pytest.approx(2.5)
+
+
+def test_bootstrap_diff_ci_detects_shift():
+    rng = np.random.default_rng(0)
+    a = rng.normal(1.0, 1.0, size=300)
+    b = rng.normal(0.0, 1.0, size=300)
+    low, high = bootstrap_diff_ci(a, b)
+    assert 0.0 < low < 1.0 < high
+    low, high = bootstrap_diff_ci(b, b)
+    assert low < 0.0 < high

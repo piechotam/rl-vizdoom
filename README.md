@@ -34,6 +34,15 @@ uv run python scripts/evaluate.py --agent random      # baselines: 5 seeds
 uv run python scripts/evaluate.py --agent no_attack
 uv run python scripts/evaluate.py --agent dqn --skill 5   # other difficulty
 
+# inference-time policies on one checkpoint (src/agents/policies.py), seeds 0-2
+# -> results/dqn/fs4_skill3_cont3/policies/eval_skill3_eps0.01_mask-noop_wrule_ens2/
+uv run python scripts/evaluate.py --agent dqn --skill 3 \
+    --checkpoint-path results/dqn/fs4_skill3_cont3/seed3/best.pt \
+    --eval-epsilon 0.01 --mask noop --weapon-rule \
+    --ensemble results/dqn/fs4_skill3_cont2/seed2/best.pt
+bash scripts/eval_policies.sh       # all phase-1 variants (or: sbatch ...)
+uv run python scripts/compare_policies.py   # -> <run>/policies/comparison.md
+
 # figures for the presentation -> docs/presentations/img/
 uv run python scripts/plot_results.py
 
