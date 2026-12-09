@@ -11,8 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cv2
 import numpy as np
 
+from src.actions import ACTION_SETS, ACTIONS
 from src.agents import Agent, RandomAgent
 from src.agents.dqn import DQNAgent
+from src.agents.ppo import PPOAgent
 from src.env import DoomEnv
 from src.evaluation import run_episode
 from src.metrics import TICS_PER_SECOND
@@ -45,7 +47,7 @@ def write_video(path: Path, frames: list[np.ndarray], fps: float) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run an agent in ViZDoom deathmatch")
-    parser.add_argument("--agent", choices=["random", "dqn"], default="random")
+    parser.add_argument("--agent", choices=["random", "dqn", "ppo"], default="random")
     parser.add_argument(
         "--checkpoint", type=str, default="results/dqn/fs4/seed0/best.pt"
     )
@@ -70,14 +72,20 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
+    ppo = (
+        PPOAgent.load(args.checkpoint, seed=args.seed) if args.agent == "ppo" else None
+    )
     env = DoomEnv(
         visible=args.visible,
         frame_skip=args.frame_skip,
         seed=args.seed,
         skill=args.skill,
+        actions=ACTION_SETS[ppo.config.action_set] if ppo is not None else ACTIONS,
     )
-    if args.agent == "dqn":
-        agent: Agent = DQNAgent.load(args.checkpoint, seed=args.seed)
+    if ppo is not None:
+        agent: Agent = ppo
+    elif args.agent == "dqn":
+        agent = DQNAgent.load(args.checkpoint, seed=args.seed)
     else:
         agent = RandomAgent(num_actions=env.num_actions, seed=args.seed)
 

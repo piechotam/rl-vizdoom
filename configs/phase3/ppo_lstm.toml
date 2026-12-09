@@ -1,0 +1,31 @@
+# Phase 3 (docs/plan_etap3.md): PPO + LSTM trained from scratch on 16 games at
+# once, with direct weapon selection (35 actions). scripts/sweep_phase3.sh
+# adds one change per variant with --set.
+#
+#   uv run python scripts/train_ppo.py --config configs/phase3/ppo_lstm.toml \
+#       --run-name phase3/lstm/seed0 --seed 0
+#
+# Reward: the current defaults (src/reward.py). Once the phase-2 sweep has a
+# winner, put its [reward] changes here.
+
+total_frames = 50_000_000
+num_envs = 16
+curriculum = "3"
+eval_skills = "3,5"
+eval_every_frames = 2_000_000
+eval_episodes = 16
+eval_envs = 8
+select_top_k = 3
+select_episodes = 48
+
+[ppo]
+lr = 2.5e-4
+lr_end = 2.5e-5
+num_steps = 128
+num_minibatches = 4
+update_epochs = 4
+ent_coef = 0.01
+lstm = true
+lstm_hidden = 256
+aux_weight = 0.5
+action_set = "direct"

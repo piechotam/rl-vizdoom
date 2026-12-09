@@ -100,6 +100,11 @@ class RewardShaper:
         self._prev: dict | None = None
         self.attributed_kills = 0  # in the current episode
 
+    def set_config(self, config: RewardConfig) -> None:
+        """Change the weights mid-episode (population based training)."""
+        self.config = config
+        self._attribution.window_tics = config.attribution_window_tics
+
     def reset(self, info: dict) -> None:
         """Call after ``env.reset()`` with ``env.get_info()``."""
         self._attribution.reset()

@@ -8,7 +8,7 @@ import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import torch
@@ -99,6 +99,10 @@ def periodic_eval(
     }
 
 
+class Checkpointable(Protocol):
+    def save(self, path: Path, **metadata: Any) -> None: ...
+
+
 class TopK:
     """The ``k`` best-scoring checkpoints on disk; worse ones are deleted."""
 
@@ -107,7 +111,9 @@ class TopK:
         self.k = k
         self.entries: list[tuple[tuple[float, float], Path]] = []
 
-    def offer(self, score: tuple[float, float], agent: DQNAgent, **meta: Any) -> None:
+    def offer(
+        self, score: tuple[float, float], agent: Checkpointable, **meta: Any
+    ) -> None:
         if self.k <= 0:
             return
         if len(self.entries) >= self.k and score <= self.entries[-1][0]:

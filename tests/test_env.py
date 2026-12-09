@@ -127,3 +127,26 @@ def test_labels_add_enemy_flags():
         assert seen > 0  # a full turn shows at least one monster
     finally:
         env.close()
+
+
+def test_direct_weapon_action_space():
+    from src.actions import DIRECT_WEAPON_ACTIONS
+
+    env = DoomEnv(actions=DIRECT_WEAPON_ACTIONS)
+    try:
+        assert env.num_actions == 35
+        assert env.action_names[-1] == "SELECT_WEAPON7"
+        buttons = [b.name for b in env.game.get_available_buttons()]
+        for vector, action in zip(env.action_space, DIRECT_WEAPON_ACTIONS, strict=True):
+            assert {buttons[i] for i, v in enumerate(vector) if v} == set(action)
+    finally:
+        env.close()
+
+
+def test_set_skill_applies_from_next_episode(env):
+    env.set_skill(5)
+    env.reset()
+    assert env.game.get_doom_skill() == 5
+    env.set_skill(3)
+    env.reset()
+    assert env.game.get_doom_skill() == 3

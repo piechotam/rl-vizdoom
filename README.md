@@ -30,6 +30,13 @@ uv run python scripts/train.py --config configs/phase2/base.toml \
 # training ends by validating the best checkpoints on unseen episodes -> selected.pt
 sbatch scripts/sweep_phase2.sh      # phase-2 sweep: 6 variants x 3 seeds
 uv run python scripts/compare_sweep.py results/dqn/phase2
+# PPO + LSTM on 16 games in parallel (src/ppo_training.py), direct weapon choice
+uv run python scripts/train_ppo.py --config configs/phase3/ppo_lstm.toml \
+    --run-name phase3/lstm/seed0 --seed 0      # -> results/ppo/phase3/lstm/seed0/
+sbatch scripts/sweep_phase3.sh      # phase-3 sweep: 5 PPO variants x 3 seeds
+sbatch scripts/pbt_phase3.sh        # population based training, 8 members
+uv run python scripts/compare_sweep.py results/ppo/phase3 results/dqn/phase2 \
+    --baseline phase2/base
 
 # live training curves
 uv run tensorboard --logdir runs --host 127.0.0.1
@@ -39,6 +46,8 @@ uv run python scripts/evaluate.py --agent dqn --checkpoint-dir results/dqn/fs4
 uv run python scripts/evaluate.py --agent random      # baselines: 5 seeds
 uv run python scripts/evaluate.py --agent no_attack
 uv run python scripts/evaluate.py --agent dqn --skill 5   # other difficulty
+uv run python scripts/evaluate.py --agent ppo --checkpoint-path \
+    results/ppo/phase3/lstm/seed0/selected.pt --skill 3   # PPO (--deterministic = argmax)
 
 # inference-time policies on one checkpoint (src/agents/policies.py), seeds 0-2
 # -> results/dqn/fs4_skill3_cont3/policies/eval_skill3_eps0.01_mask-noop_wrule_ens2/

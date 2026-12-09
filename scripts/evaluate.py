@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
 import vizdoom as vzd
 
+from src.actions import ACTION_SETS, ACTIONS
 from src.agents import Agent, RandomAgent
 from src.agents.dqn import DQNAgent
 from src.agents.policies import (
@@ -21,6 +22,7 @@ from src.agents.policies import (
     PolicyConfig,
     QPolicyAgent,
 )
+from src.agents.ppo import PPOAgent
 from src.env import DoomEnv
 from src.evaluation import AgentFactory, evaluate
 
@@ -50,6 +52,15 @@ def make_factory(args: argparse.Namespace) -> AgentFactory:
             seed=seed,
             excluded_actions=env.actions_with(vzd.Button.ATTACK),
         )
+
+    if args.agent == "ppo":
+
+        def ppo_factory(env: DoomEnv, seed: int) -> Agent:
+            agent = PPOAgent.load(checkpoint_path(args, seed), args.device, seed=seed)
+            agent.deterministic = args.deterministic
+            return agent
+
+        return ppo_factory
 
     def dqn_factory(env: DoomEnv, seed: int) -> Agent:
         main = checkpoint_path(args, seed)
@@ -93,7 +104,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--agent",
-        choices=["random", "no_attack", "dqn"],
+        choices=["random", "no_attack", "dqn", "ppo"],
         default="random",
         help="Agent to evaluate",
     )
@@ -102,8 +113,9 @@ def parse_args() -> argparse.Namespace:
         type=int,
         nargs="+",
         default=None,
-        help="Policy/environment seeds (default: 0-4 for baselines, 0-2 for dqn); "
-        "for dqn the seed selects the training run <checkpoint-dir>/seed<N>",
+        help="Policy/environment seeds (default: 0-4 for baselines, 0-2 for "
+        "dqn/ppo); for dqn/ppo the seed selects the training run "
+        "<checkpoint-dir>/seed<N>",
     )
     parser.add_argument(
         "--episodes", type=int, default=100, help="Episodes per seed (default: 100)"
@@ -119,15 +131,20 @@ def parse_args() -> argparse.Namespace:
         "--checkpoint-dir",
         type=str,
         default="results/dqn/fs4",
-        help="dqn: directory with seed<N>/ training runs",
+        help="dqn/ppo: directory with seed<N>/ training runs",
     )
     parser.add_argument("--checkpoint", type=str, default="best.pt")
     parser.add_argument(
         "--checkpoint-path",
         type=str,
         default=None,
-        help="dqn: one .pt file used for every seed; --seeds then only seed the "
-        "game and the policy (default 0-2)",
+        help="dqn/ppo: one .pt file used for every seed; --seeds then only seed "
+        "the game and the policy (default 0-2)",
+    )
+    parser.add_argument(
+        "--deterministic",
+        action="store_true",
+        help="ppo: take the most probable action instead of sampling",
     )
     parser.add_argument("--device", type=str, default=None)
     policy = parser.add_argument_group("dqn policy (src/agents/policies.py)")
@@ -176,9 +193,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     if args.seeds is None:
-        if args.agent == "dqn" and args.checkpoint_path:
+        trained = args.agent in ("dqn", "ppo")
+        if trained and args.checkpoint_path:
             args.seeds = [0, 1, 2]
-        elif args.agent == "dqn":
+        elif trained:
             found = sorted(
                 int(p.name[4:])
                 for p in Path(args.checkpoint_dir).glob("seed*")
@@ -190,9 +208,15 @@ def main() -> None:
     if args.frame_skip is None:
         args.frame_skip = (
             checkpoint_frame_skip(checkpoint_path(args, args.seeds[0]))
-            if args.agent == "dqn"
+            if args.agent in ("dqn", "ppo")
             else 4
         )
+    actions = ACTIONS
+    if args.agent == "ppo":
+        if args.mask or args.weapon_rule or args.ensemble:
+            sys.exit("--mask, --weapon-rule and --ensemble work only with --agent dqn")
+        ppo_checkpoint = checkpoint_path(args, args.seeds[0])
+        actions = ACTION_SETS[PPOAgent.load(ppo_checkpoint, "cpu").config.action_set]
     skill_suffix = f"skill{args.skill}" if args.skill is not None else ""
     policy_meta: dict | None = None
     policy_slug = ""
@@ -215,6 +239,15 @@ def main() -> None:
         }
     if args.output_dir:
         output_dir = Path(args.output_dir)
+    elif args.agent == "ppo":
+        greedy = "greedy" if args.deterministic else ""
+        name = "_".join(p for p in ("eval", skill_suffix, greedy) if p)
+        base = (
+            Path(args.checkpoint_path).parent
+            if args.checkpoint_path
+            else Path(args.checkpoint_dir)
+        )
+        output_dir = base / name
     elif args.agent == "dqn" and default_policy:
         name = f"eval_{skill_suffix}" if skill_suffix else "eval"
         output_dir = Path(args.checkpoint_dir) / name
@@ -230,7 +263,9 @@ def main() -> None:
     else:
         output_dir = Path("results") / args.agent / skill_suffix
 
-    env = DoomEnv(visible=False, frame_skip=args.frame_skip, skill=args.skill)
+    env = DoomEnv(
+        visible=False, frame_skip=args.frame_skip, skill=args.skill, actions=actions
+    )
     counts = np.zeros(env.num_actions, dtype=np.int64)
     base_factory = make_factory(args)
 
@@ -244,7 +279,7 @@ def main() -> None:
     )
     collector = evaluate(env, factory, args.seeds, args.episodes)
 
-    uses_dir = args.agent == "dqn" and not args.checkpoint_path
+    uses_dir = args.agent in ("dqn", "ppo") and not args.checkpoint_path
     collector.to_csv(output_dir / "episodes.csv")
     collector.summary_to_json(
         output_dir / "summary.json",
@@ -256,6 +291,7 @@ def main() -> None:
         checkpoint=args.checkpoint if uses_dir else None,
         checkpoint_path=args.checkpoint_path,
         policy=policy_meta,
+        deterministic=args.deterministic if args.agent == "ppo" else None,
     )
     with open(output_dir / "action_counts.json", "w") as f:
         json.dump(

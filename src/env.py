@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import vizdoom as vzd
 
-from src.actions import ACTION_NAMES, ACTIONS, build_button_vectors
+from src.actions import ACTIONS, action_names, build_button_vectors
 from src.game_state import enemy_flags
 
 # Default config path relative to this file
@@ -22,8 +23,8 @@ class DoomEnv:
     Exposes ``reset()``, ``step(action)``, and ``close()`` matching the
     standard RL environment interface.
 
-    The action space is the fixed list of 31 button combinations from
-    ``src.actions.ACTIONS``. Input is the screen buffer, represented as a
+    The action space is a fixed list of button combinations, by default the
+    31 actions of ``src.actions.ACTIONS``. Input is the screen buffer, represented as a
     ``np.ndarray`` with shape ``(H, W, C)``.
 
     ``info`` contains every game variable declared in the config, keyed by its
@@ -41,8 +42,10 @@ class DoomEnv:
         seed: int | None = None,
         skill: int | None = None,
         labels: bool = False,
+        actions: Sequence[tuple[str, ...]] = ACTIONS,
     ) -> None:
         self._config_path = Path(config_path)
+        self._actions = tuple(actions)
         self._frame_skip = frame_skip
         self._labels = labels
 
@@ -65,12 +68,16 @@ class DoomEnv:
         self._game_variables = list(self._game.get_available_game_variables())
 
         self._action_space = build_button_vectors(
-            list(self._game.get_available_buttons())
+            list(self._game.get_available_buttons()), self._actions
         )
 
     def seed(self, seed: int) -> None:
         """Seed the game engine; takes effect from the next ``reset()``."""
         self._game.set_seed(seed)
+
+    def set_skill(self, skill: int) -> None:
+        """Set ``doom_skill``; takes effect from the next ``reset()``."""
+        self._game.set_doom_skill(skill)
 
     def reset(self) -> np.ndarray:
         """Start a new episode and return the initial observation."""
@@ -110,11 +117,11 @@ class DoomEnv:
     @property
     def action_names(self) -> tuple[str, ...]:
         """Labels of the actions, e.g. ``"TURN_LEFT+ATTACK"``."""
-        return ACTION_NAMES
+        return action_names(self._actions)
 
     def actions_with(self, button: vzd.Button) -> list[int]:
         """Indices of every action that presses ``button``."""
-        return [i for i, action in enumerate(ACTIONS) if button.name in action]
+        return [i for i, action in enumerate(self._actions) if button.name in action]
 
     @property
     def frame_skip(self) -> int:

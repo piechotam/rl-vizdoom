@@ -25,3 +25,18 @@ def test_build_button_vectors():
 def test_unknown_button_raises():
     with pytest.raises(ValueError, match="MOVE_FORWARD"):
         build_button_vectors(BUTTONS, [("MOVE_FORWARD",)])
+
+
+def test_direct_weapon_actions():
+    from src.actions import ACTION_SETS, DIRECT_WEAPON_ACTIONS, action_names
+
+    assert ACTION_SETS["switch"] is ACTIONS
+    assert ACTION_SETS["direct"] is DIRECT_WEAPON_ACTIONS
+    assert len(DIRECT_WEAPON_ACTIONS) == 35
+    assert len(set(DIRECT_WEAPON_ACTIONS)) == len(DIRECT_WEAPON_ACTIONS)
+    names = action_names(DIRECT_WEAPON_ACTIONS)
+    assert "SELECT_NEXT_WEAPON" not in names
+    assert "SELECT_PREV_WEAPON" not in names
+    assert names[-6:] == tuple(f"SELECT_WEAPON{s}" for s in range(2, 8))
+    # the movement and attack actions are the same as for DQN
+    assert names[:8] == ACTION_NAMES[:8]

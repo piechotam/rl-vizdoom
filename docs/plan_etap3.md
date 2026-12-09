@@ -75,16 +75,28 @@ i timeout_rate na skill 3 i 5 (≥3 seedy × 100 ep., 95% CI z bootstrapu).
 
 ## Faza 3: nowy przepis PPO + LSTM (tu powinien być duży skok)
 
-- [ ] `src/vec_env.py`: 16–64 środowisk ViZDoom w osobnych procesach, czyli 10–50× więcej klatek/h
-- [ ] `src/agents/ppo/`: sieć (encoder jak dziś lub 120×90, wejście ze stanu gry, **LSTM**,
-      głowica aux `enemy_visible` / `enemy_in_crosshair`), rollout z GAE, update PPO
-- [ ] `scripts/train_ppo.py` z logowaniem jak w `src/training.py` (CSV + TensorBoard)
-- [ ] Przestrzeń akcji: bez next/prev, z bezpośrednim wyborem broni `SELECT_WEAPON2..7`
-      (`scenarios/deathmatch.cfg`, `src/actions.py`)
-- [ ] Nagroda zwycięska z fazy 2 plus normalizacja zwrotów
-- [ ] **Curriculum:** skill 1 → 3 → 5 z progami awansu, potem mieszanka skilli losowana na epizod
-- [ ] **Population Based Training** (4–8 członków): lr, współczynnik entropii, wagi nagrody
+- [x] `src/vec_env.py`: gry ViZDoom w osobnych procesach (`SubprocVecEnv`), w każdej
+      preprocessing, cechy stanu gry, cele aux, kształtowanie nagrody i auto-reset
+- [x] `src/agents/ppo/`: sieć (encoder i MLP cech jak w DQN, warstwa 512, **LSTM 256**,
+      głowica aux `enemy_visible` / `enemy_in_crosshair`), rollout z GAE, update PPO z
+      minibatchami po grach (całe sekwencje LSTM); wariant bez LSTM: `ppo.lstm=false`
+- [x] Opcjonalna inicjalizacja enkodera, MLP cech i głowicy aux z DQN (`init_from_dqn`)
+- [x] `scripts/train_ppo.py` (`--config`, `--set`), logi CSV + TensorBoard, ewaluacja
+      okresowa na 8 grach równolegle, top-k + walidacja → `selected.pt`
+- [x] Przestrzeń akcji `direct` (35 akcji): bez next/prev, z `SELECT_WEAPON2..7`
+- [x] Normalizacja zwrotów (`ppo.norm_reward`); nagrodę z fazy 2 wpisać do
+      `configs/phase3/ppo_lstm.toml`, gdy sweep wyłoni zwycięzcę
+- [x] **Curriculum** (`src/curriculum.py`): np. `curriculum = "1/3/3,4,5"`,
+      `promote_at = "20/15"` (średnie przypisane zabójstwa z ostatnich epizodów etapu)
+- [x] **Population Based Training** (`src/pbt.py`, `scripts/pbt_phase3.sh`): 8 członków
+      wymienia wagi przez wspólny katalog, strojone `ppo.lr`, `ppo.ent_coef`,
+      `reward.alive`, `reward.death`
+- [x] `scripts/evaluate.py --agent ppo` (`--deterministic` = argmax), `run_agent.py --agent ppo`
+- [x] `scripts/compare_sweep.py` przyjmuje kilka sweepów naraz (PPO vs DQN w jednej tabeli)
+- [ ] Uruchomić `sbatch scripts/sweep_phase3.sh` (5 wariantów × 3 seedy × 50 mln klatek):
+      `lstm`, `ff`, `lstm_dqninit`, `lstm_curriculum`, `lstm_alive`
 - [ ] Porównanie przy tym samym budżecie: DQN-max vs PPO-LSTM (3 seedy)
+- [ ] Uruchomić PBT (`sbatch scripts/pbt_phase3.sh`) z najlepszym wariantem sweepa
 
 **Wynik:** wybór przepisu do treningu finalnego.
 
