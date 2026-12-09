@@ -127,3 +127,22 @@ def test_load_checkpoint_without_features(tmp_path):
     assert loaded.features_of(INFO) is None
     loaded.reset()
     assert 0 <= loaded.act(np.zeros((240, 320, 3), dtype=np.uint8), INFO) < 6
+
+
+def test_per_beta_schedule():
+    agent = DQNAgent(4, DQNConfig(per_beta_start=0.4), device="cpu")
+    assert agent.beta_at(0.0) == pytest.approx(0.4)
+    assert agent.beta_at(0.5) == pytest.approx(0.7)
+    assert agent.beta_at(2.0) == pytest.approx(1.0)
+
+
+def test_importance_weights_scale_td_loss():
+    batch = random_batch(32, 7)
+    losses = []
+    for weights in (None, np.full(32, 0.5, dtype=np.float32)):
+        agent = DQNAgent(7, DQNConfig(lr=0.0), device="cpu", seed=3)
+        batch.weights = weights
+        losses.append(agent.update(batch)["loss"])
+        assert agent.last_td_errors.shape == (32,)
+        assert (agent.last_td_errors >= 0).all()
+    assert losses[1] == pytest.approx(0.5 * losses[0], rel=1e-5)

@@ -24,6 +24,12 @@ uv sync
 # train (10M game frames ≈ 2.5M agent steps at frame skip 4; MPS/CUDA if available)
 uv run python -u scripts/train.py --frame-skip 4 --seed 0
 # -> results/dqn/fs4/seed0/{eval.csv,train_episodes.csv,best.pt,config.json}
+# any config field from a TOML file and/or the CLI (src/config.py)
+uv run python scripts/train.py --config configs/phase2/base.toml \
+    --run-name phase2/test/seed0 --set dqn.gamma=0.995 dqn.prioritized=true
+# training ends by validating the best checkpoints on unseen episodes -> selected.pt
+sbatch scripts/sweep_phase2.sh      # phase-2 sweep: 6 variants x 3 seeds
+uv run python scripts/compare_sweep.py results/dqn/phase2
 
 # live training curves
 uv run tensorboard --logdir runs --host 127.0.0.1

@@ -1,0 +1,25 @@
+# Phase 2 (docs/plan_etap3.md): continue the best agent with one change per
+# variant. This file is the shared setup; scripts/sweep_phase2.sh adds the
+# variant's --set overrides. The "base" variant uses it unchanged, so it
+# measures what 5M more frames alone give.
+#
+#   uv run python scripts/train.py --config configs/phase2/base.toml \
+#       --run-name phase2/base/seed0 --seed 0 --set dqn.gamma=0.995
+
+checkpoint = "results/dqn/fs4_skill3_cont3/seed3/best.pt"
+skill = 3
+total_frames = 5_000_000
+eval_every_frames = 100_000
+eval_episodes = 30
+select_top_k = 3
+select_episodes = 50
+
+[dqn]
+# low lr as in the cont runs: a higher one wrecks the pretrained network
+lr = 5e-6
+lr_end = 1e-6
+# constant exploration, the agent already plays
+eps_start = 0.05
+eps_end = 0.05
+learning_starts = 100_000
+buffer_size = 400_000

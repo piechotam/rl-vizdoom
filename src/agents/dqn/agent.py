@@ -37,6 +37,11 @@ class DQNConfig:
     feature_dim: int = GAME_FEATURE_DIM  # game-state input (0 = frames only)
     aux_dim: int = len(AUX_KEYS)  # auxiliary enemy-detection targets (0 = off)
     aux_weight: float = 1.0  # weight of the auxiliary BCE loss
+    # Prioritized experience replay (Schaul et al. 2016); off = uniform replay
+    prioritized: bool = False
+    per_alpha: float = 0.6  # how strongly priorities shape sampling (0 = uniform)
+    per_beta_start: float = 0.4  # importance-weight exponent, annealed to 1
+    per_eps: float = 1e-6  # keeps zero-error transitions drawable
 
 
 def default_device() -> torch.device:
@@ -82,6 +87,8 @@ class DQNAgent:
         self.optimizer = torch.optim.Adam(self.online.parameters(), lr=c.lr)
 
         self.epsilon = c.eval_epsilon
+        # |TD error| of each sample in the last update (for replay priorities)
+        self.last_td_errors = np.zeros(0, dtype=np.float32)
         self._stack = FrameStack(c.stack_size)
         self._episode_started = False
 
@@ -123,6 +130,13 @@ class DQNAgent:
         return self.select_action(state, self.features_of(info), self.epsilon)
 
     # --- learning ---------------------------------------------------------
+
+    def beta_at(self, progress: float) -> float:
+        """PER importance-weight exponent: linear from ``per_beta_start`` to 1."""
+        c = self.config
+        return c.per_beta_start + min(1.0, max(0.0, progress)) * (
+            1.0 - c.per_beta_start
+        )
 
     def epsilon_at(self, progress: float) -> float:
         """Linear epsilon schedule; ``progress`` is the fraction of training done."""
@@ -170,7 +184,13 @@ class DQNAgent:
             )
             target = rewards + discounts * (1.0 - dones) * next_q
 
-        td_loss = F.smooth_l1_loss(q, target)
+        per_sample = F.smooth_l1_loss(q, target, reduction="none")
+        if batch.weights is not None:
+            weights = torch.as_tensor(batch.weights, device=self.device)
+            td_loss = (weights * per_sample).mean()
+        else:
+            td_loss = per_sample.mean()
+        self.last_td_errors = (target - q).detach().abs().cpu().numpy()
         loss = td_loss
         stats: dict[str, float] = {}
         if aux_logits is not None:

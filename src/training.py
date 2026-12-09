@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -13,7 +14,12 @@ import numpy as np
 import torch
 from torch.utils.tensorboard.writer import SummaryWriter
 
-from src.agents.dqn import DQNAgent, DQNConfig, ReplayBuffer
+from src.agents.dqn import (
+    DQNAgent,
+    DQNConfig,
+    PrioritizedReplayBuffer,
+    ReplayBuffer,
+)
 from src.env import DoomEnv
 from src.evaluation import run_episode
 from src.game_state import aux_targets
@@ -23,6 +29,9 @@ from src.reward import RewardConfig, RewardShaper
 
 # Periodic evaluation always replays the same engine episodes
 EVAL_SEED = 10_000
+# Final checkpoint selection uses other episodes, so the choice is not fitted
+# to the periodic-eval noise; test evaluation (scripts/evaluate.py) uses 0, 1, ...
+VALIDATION_SEED = 20_000
 
 
 @dataclass
@@ -37,6 +46,11 @@ class TrainConfig:
     eval_episodes: int = 10
     device: str | None = None
     checkpoint: Path | None = None
+    # Keep the ``select_top_k`` best periodic-eval checkpoints; at the end
+    # validate them and ``last.pt`` on ``select_episodes`` fresh episodes and
+    # copy the winner to ``selected.pt`` (0 episodes = skip).
+    select_top_k: int = 3
+    select_episodes: int = 30
     dqn: DQNConfig = field(default_factory=DQNConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
 
@@ -59,9 +73,16 @@ class CsvLog:
             writer.writerow(row)
 
 
-def periodic_eval(env: DoomEnv, agent: DQNAgent, episodes: int) -> dict[str, float]:
+def eval_score(result: dict[str, float]) -> tuple[float, float]:
+    """Checkpoint ranking: attributed kills, then survival time."""
+    return result["attributed_kills"], result["survival_s"]
+
+
+def periodic_eval(
+    env: DoomEnv, agent: DQNAgent, episodes: int, seed: int = EVAL_SEED
+) -> dict[str, float]:
     """Mean metrics over ``episodes`` with the evaluation epsilon."""
-    env.seed(EVAL_SEED)
+    env.seed(seed)
     agent.epsilon = agent.config.eval_epsilon
     metrics = [run_episode(env, agent, episode=i) for i in range(episodes)]
     return {
@@ -76,6 +97,73 @@ def periodic_eval(env: DoomEnv, agent: DQNAgent, episodes: int) -> dict[str, flo
         "timeout_rate": float(np.mean([m.timed_out for m in metrics])),
         "action_entropy": float(np.mean([m.action_entropy for m in metrics])),
     }
+
+
+class TopK:
+    """The ``k`` best-scoring checkpoints on disk; worse ones are deleted."""
+
+    def __init__(self, directory: Path, k: int) -> None:
+        self.directory = directory
+        self.k = k
+        self.entries: list[tuple[tuple[float, float], Path]] = []
+
+    def offer(self, score: tuple[float, float], agent: DQNAgent, **meta: Any) -> None:
+        if self.k <= 0:
+            return
+        if len(self.entries) >= self.k and score <= self.entries[-1][0]:
+            return
+        path = self.directory / f"step{meta['step']}.pt"
+        agent.save(path, **meta)
+        self.entries.append((score, path))
+        self.entries.sort(key=lambda e: e[0], reverse=True)
+        for _, old in self.entries[self.k :]:
+            old.unlink(missing_ok=True)
+        self.entries = self.entries[: self.k]
+
+    @property
+    def paths(self) -> list[Path]:
+        return [path for _, path in self.entries]
+
+
+def select_checkpoint(
+    cfg: TrainConfig, candidates: list[Path], device: str | None = None
+) -> Path | None:
+    """Validate ``candidates`` on ``VALIDATION_SEED``; copy the best to
+    ``selected.pt`` and write ``selection.json``."""
+    if cfg.select_episodes <= 0 or not candidates:
+        return None
+    env = DoomEnv(frame_skip=cfg.frame_skip, seed=VALIDATION_SEED, skill=cfg.skill)
+    results = []
+    try:
+        for path in candidates:
+            agent = DQNAgent.load(path, device=device, seed=VALIDATION_SEED)
+            result = periodic_eval(
+                env, agent, cfg.select_episodes, seed=VALIDATION_SEED
+            )
+            results.append({"checkpoint": str(path), **result})
+            print(
+                f"[select] {path.name}: attributed kills "
+                f"{result['attributed_kills']:.2f}, survival "
+                f"{result['survival_s']:.1f}s, timeout {result['timeout_rate']:.2f}"
+            )
+    finally:
+        env.close()
+    best = max(results, key=eval_score)
+    selected = cfg.output_dir / "selected.pt"
+    shutil.copyfile(best["checkpoint"], selected)
+    with open(cfg.output_dir / "selection.json", "w") as f:
+        json.dump(
+            {
+                "validation_seed": VALIDATION_SEED,
+                "episodes": cfg.select_episodes,
+                "selected": best["checkpoint"],
+                "candidates": results,
+            },
+            f,
+            indent=2,
+        )
+    print(f"[select] -> {selected} (from {Path(best['checkpoint']).name})")
+    return selected
 
 
 def _config_json(cfg: TrainConfig) -> dict[str, Any]:
@@ -111,14 +199,19 @@ def train(cfg: TrainConfig) -> Path:
         agent.sync_target()
         print(f"Loaded checkpoint weights from {cfg.checkpoint}")
     c = agent.config
-    buffer = ReplayBuffer(
-        c.buffer_size,
-        c.stack_size,
-        seed=cfg.seed,
-        n_step=c.n_step,
-        gamma=c.gamma,
-        feature_dim=c.feature_dim,
-        aux_dim=c.aux_dim,
+    buffer_args = {
+        "capacity": c.buffer_size,
+        "stack_size": c.stack_size,
+        "seed": cfg.seed,
+        "n_step": c.n_step,
+        "gamma": c.gamma,
+        "feature_dim": c.feature_dim,
+        "aux_dim": c.aux_dim,
+    }
+    buffer = (
+        PrioritizedReplayBuffer(**buffer_args, alpha=c.per_alpha, eps=c.per_eps)
+        if c.prioritized
+        else ReplayBuffer(**buffer_args)
     )
     shaper = RewardShaper(cfg.reward)
     stack = FrameStack(c.stack_size)
@@ -128,6 +221,7 @@ def train(cfg: TrainConfig) -> Path:
     update_log = CsvLog(cfg.output_dir / "updates.csv")
     best_path = cfg.output_dir / "best.pt"
     best_score = (-np.inf, -np.inf)
+    top_k = TopK(cfg.output_dir / "candidates", cfg.select_top_k)
 
     total_steps = cfg.total_frames // cfg.frame_skip
     print(
@@ -143,10 +237,14 @@ def train(cfg: TrainConfig) -> Path:
         eval_log.write({"step": step, "frames": frames, **result})
         for key, value in result.items():
             writer.add_scalar(f"eval/{key}", value, frames)
-        score = (result["attributed_kills"], result["survival_s"])
+        score = eval_score(result)
         if score > best_score:
             best_score = score
             agent.save(best_path, step=step, frames=frames, eval=result)
+        if step > 0:
+            # the starting weights are no candidate: when continuing from a
+            # checkpoint, selection must judge what this run learned
+            top_k.offer(score, agent, step=step, frames=frames, eval=result)
         print(
             f"[eval {frames:>9d} frames] kills {result['kills']:.2f} "
             f"(attributed {result['attributed_kills']:.2f}), "
@@ -218,8 +316,18 @@ def train(cfg: TrainConfig) -> Path:
                 state = stack.push(frame)
 
             if step >= c.learning_starts and step % c.train_freq == 0:
-                agent.set_lr(agent.lr_at(step / total_steps))
-                update_stats.append(agent.update(buffer.sample(c.batch_size)))
+                progress = step / total_steps
+                agent.set_lr(agent.lr_at(progress))
+                if isinstance(buffer, PrioritizedReplayBuffer):
+                    beta = agent.beta_at(progress)
+                    batch = buffer.sample(c.batch_size, beta=beta)
+                    stats = agent.update(batch)
+                    assert batch.indices is not None
+                    buffer.update_priorities(batch.indices, agent.last_td_errors)
+                    stats["per_beta"] = beta
+                else:
+                    stats = agent.update(buffer.sample(c.batch_size))
+                update_stats.append(stats)
             if step % c.target_update == 0:
                 agent.sync_target()
 
@@ -251,10 +359,12 @@ def train(cfg: TrainConfig) -> Path:
             if frames % cfg.eval_every_frames == 0:
                 evaluate_and_checkpoint(step)
     finally:
-        agent.save(cfg.output_dir / "last.pt", step=step, frames=step * cfg.frame_skip)
+        last_path = cfg.output_dir / "last.pt"
+        agent.save(last_path, step=step, frames=step * cfg.frame_skip)
         writer.close()
         env.close()
         eval_env.close()
         print(f"Done in {(time.time() - t_start) / 60:.1f} min; best: {best_path}")
 
+    select_checkpoint(cfg, [*top_k.paths, last_path], device=cfg.device)
     return best_path

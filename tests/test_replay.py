@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from src.agents.dqn import ReplayBuffer
+from src.agents.dqn import PrioritizedReplayBuffer, ReplayBuffer, SumTree
 
 
 def frame(value: int) -> np.ndarray:
@@ -160,3 +160,56 @@ def test_buffer_with_features_requires_them():
     buf = ReplayBuffer(capacity=100, stack_size=2, feature_dim=3)
     with pytest.raises(ValueError):
         buf.add_frame(frame(1), episode_start=True)
+
+
+# --- prioritized replay -----------------------------------------------------
+
+
+def test_sum_tree_sums_and_finds():
+    tree = SumTree(5)
+    tree.set(np.arange(5), np.array([1.0, 0.0, 2.0, 3.0, 4.0]))
+    assert tree.total == pytest.approx(10.0)
+    np.testing.assert_array_equal(
+        tree.find(np.array([0.0, 0.99, 1.0, 2.99, 3.0, 5.99, 6.0, 9.99])),
+        [0, 0, 2, 2, 3, 3, 4, 4],
+    )
+    tree.set(np.array([3, 3]), np.array([0.5, 0.0]))  # duplicates: last value wins
+    assert tree.total == pytest.approx(7.0)
+
+
+def test_prioritized_sampling_follows_priorities():
+    buf = PrioritizedReplayBuffer(capacity=100, stack_size=2, alpha=1.0, seed=0)
+    fill_episode(buf, list(range(1, 11)))
+    idx = np.arange(10)
+    errors = np.where(idx == 4, 100.0, 1.0)  # reward 5 sits in slot 4
+    buf.update_priorities(idx, errors)
+    batch = buf.sample(1000, beta=1.0)
+    assert batch.weights is not None and batch.indices is not None
+    share = np.mean(batch.rewards == 5.0)
+    assert share > 0.8  # 100 / 109 expected
+    # the frequent transition gets the smallest importance weight
+    assert batch.weights[batch.rewards == 5.0].max() < batch.weights.max()
+    assert batch.weights.max() == pytest.approx(1.0)
+
+
+def test_prioritized_never_samples_overwritten_or_unfinished():
+    buf = PrioritizedReplayBuffer(capacity=12, stack_size=2, seed=1)
+    fill_episode(buf, list(range(1, 9)))
+    fill_episode(buf, list(range(11, 19)))  # wraps around
+    buf.add_frame(frame(99), episode_start=True)
+    buf.add_transition(action=0, reward=99.0, done=False)  # next frame missing
+    batch = buf.sample(500)
+    assert 99.0 not in batch.rewards
+    # stacks of sampled states never mix frames from the overwritten episode
+    for state, reward in zip(batch.states, batch.rewards, strict=True):
+        values = stack_values(state)
+        assert values[-1] == reward
+        assert all(v >= 11 for v in values) or all(v < 11 for v in values)
+
+
+def test_new_transitions_get_max_priority():
+    buf = PrioritizedReplayBuffer(capacity=50, stack_size=2, alpha=1.0)
+    fill_episode(buf, [1, 2, 3])
+    buf.update_priorities(np.array([0]), np.array([7.0]))
+    fill_episode(buf, [4])
+    assert buf.tree.get(np.array([3]))[0] == pytest.approx(7.0 + buf.eps)

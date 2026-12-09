@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.agents.dqn import DQNConfig
+from src.config import apply_overrides, load_toml, parse_set
 from src.training import TrainConfig, train
 
 
@@ -40,6 +41,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr", type=float, default=DQNConfig.lr)
     parser.add_argument("--lr-end", type=float, default=DQNConfig.lr_end)
     parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="TOML with TrainConfig fields and [dqn] / [reward] sections; "
+        "overrides the flags above",
+    )
+    parser.add_argument(
+        "--set",
+        dest="overrides",
+        nargs="+",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Override any field last, e.g. dqn.gamma=0.995 reward.alive=0.001 "
+        "dqn.prioritized=true",
+    )
+    parser.add_argument(
         "--run-name",
         type=str,
         default=None,
@@ -70,6 +87,10 @@ def main() -> None:
             buffer_size=args.buffer_size,
         ),
     )
+    if args.config is not None:
+        config = apply_overrides(config, load_toml(args.config))
+    if args.overrides:
+        config = apply_overrides(config, parse_set(args.overrides))
     train(config)
 
 

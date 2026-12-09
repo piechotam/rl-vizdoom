@@ -54,12 +54,16 @@ i timeout_rate na skill 3 i 5 (≥3 seedy × 100 ep., 95% CI z bootstrapu).
 
 ## Faza 2: douczanie DQN pod przeżycie (DQN-max)
 
-- [ ] `scripts/train.py`: `--config <yaml>` oraz `--set dqn.x=… reward.y=…` dla wszystkich pól
-      `DQNConfig` i `RewardConfig`
-- [ ] `scripts/sweep.sbatch`: tablica wariant × seed, a po treningu automatycznie ewaluacja
-- [ ] Wybór checkpointu na osobnych seedach walidacyjnych (zamiast optymistycznego `best.pt`)
-- [ ] Prioritized Experience Replay (sum-tree w `src/agents/dqn/replay.py`)
-- [ ] Warianty (od `cont3`, 3 seedy × 5–10 mln klatek):
+- [x] `scripts/train.py`: `--config <plik.toml>` oraz `--set dqn.x=… reward.y=…` dla wszystkich
+      pól `TrainConfig`, `DQNConfig` i `RewardConfig` (`src/config.py`)
+- [x] `scripts/sweep_phase2.sh`: tablica SLURM wariant × seed, a po treningu automatycznie
+      ewaluacja `selected.pt` na skill 3 i 5; konfiguracja bazowa w `configs/phase2/base.toml`
+- [x] Wybór checkpointu na osobnych seedach walidacyjnych: top 3 z ewaluacji okresowej oraz
+      `last.pt` → 50 epizodów na `VALIDATION_SEED` → `selected.pt` + `selection.json`
+- [x] Prioritized Experience Replay (`SumTree`, `PrioritizedReplayBuffer`, `dqn.prioritized=true`)
+- [x] `scripts/compare_sweep.py`: tabela wariantów z bootstrapem po seedach treningowych
+- [ ] Uruchomić sweep (`sbatch scripts/sweep_phase2.sh`, 18 zadań)
+- [ ] Warianty (od `cont3`, 3 seedy × 5 mln klatek; `base` = douczanie bez zmian jako kontrola):
   - [ ] `alive` ∈ {0,0005; 0,001}
   - [ ] `death = -3`, większe `health_gained`
   - [ ] γ = 0,995
